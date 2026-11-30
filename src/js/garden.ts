@@ -146,7 +146,6 @@ class Garden {
   BK!: GardenPainter;
   _pass = 0;
   msAvg = 0;
-  pace = 0;
   fa: Record<number, Pt> = {};
   mx: number | null = null;
   my = 0;
@@ -210,7 +209,7 @@ class Garden {
     this.t0 = performance.now(); this.lastKey = 0; this.rand = Math.random;
     this.g = this.el.cv.getContext('2d', { alpha: false }) as GardenCtx;
     this.BK = this.backend(this.g);
-    this._pass = 0; this.msAvg = 0; this.pace = 0;
+    this._pass = 0; this.msAvg = 0;
     this.fa = {}; this.mx = null; this.flies = []; this.perch = [];
     this.mount();
   }
@@ -224,13 +223,9 @@ class Garden {
     if (document.fonts) document.fonts.load(`${this.FW} 100px ${this.F}`).then(() => { this.cache = {}; this.layout(); this.paint(performance.now(), false); }).catch(() => {});
     this.still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (this.still) { this.frame = () => {}; return; }
-    let last = 0;
     const loop = () => {
       requestAnimationFrame(loop);
       if (this.paused) return;
-      const now = performance.now();
-      if (this.pace && now - last < this.pace) return;
-      last = now;
       this.frame();
     };
     setTimeout(loop, 0);
@@ -500,12 +495,18 @@ class Garden {
     const c = this.el.cv, r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1;
     if (!r.width) return;
     this.W = r.width; this.H = r.height;
-    this.dpr = Math.min(d, 2);
+    this.dpr = this.backingScale(d);
     c.width = Math.round(r.width * this.dpr); c.height = Math.round(r.height * this.dpr);
     this.g._fgS = -1; this.g._fgA = 0;
     this.clearToBg();
     this.layout(true);
     this.placePlanters();
+  }
+  /** Past the pixel budget extra device pixels buy nothing on line art, and every frame pays for them. */
+  backingScale(d: number): number {
+    const cap = Math.min(d, 2), px = this.W * this.H, budget = 3.2e6;
+    if (px * cap * cap <= budget) return cap;
+    return Math.max(1, Math.round(Math.sqrt(budget / px) * 4) / 4);
   }
   clearToBg(): void {
     const g = this.g, d = this.dpr;
@@ -757,7 +758,7 @@ class Garden {
     this._palI = i;
     return (this._pal = { bg: p[1], C: { red: p[2], blue: p[3], line: p[4], text: p[5], vein: p[1] } });
   }
-  mainState(): GardenState { return { letters: this.letters, S: this.Sd, C: this.pal().C, boil: this.cfg.boil, recoil: this.cfg.recoil, speed: this.cfg.speed, wither: 260, face: true, sway: this.cfg.sway }; }
+  mainState(): GardenState { return { letters: this.letters, S: this.Sd, C: this.pal().C, boil: this.cfg.boil && !this.typing, recoil: this.cfg.recoil, speed: this.cfg.speed, wither: 260, face: true, sway: this.cfg.sway }; }
   paint(now: number, caret: boolean): void {
     const g = this.g, d = this.dpr, t0 = performance.now();
     g.setTransform(d, 0, 0, d, 0, 0);
@@ -771,8 +772,6 @@ class Garden {
     }
     const ms = performance.now() - t0;
     this.msAvg = this.msAvg ? this.msAvg + (ms - this.msAvg) * 0.1 : ms;
-    if (this.msAvg > 12) this.pace = 32;
-    else if (this.msAvg < 7) this.pace = 0;
   }
 
   relax(L: Letter[], S: number, now: number, sp: number, smooth: boolean): void {
