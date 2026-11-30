@@ -364,15 +364,16 @@ html.no-garden .fallback { display: grid; }
   height: auto;
 }
 
-.plate .addr { fill: #3f5648; }
-.plate .byte { fill: #6f8a78; }
+.plate .addr { fill: #7d9784; }
+.plate .byte { fill: #75927f; }
 .plate .byte.hot { fill: var(--rose); }
 .plate .band { fill: rgba(255, 138, 0, 0.07); }
-.plate .ascii { fill: var(--stem); opacity: 0.85; }
-.plate .ascii.hot { fill: var(--rose); opacity: 1; }
+.plate .ascii { fill: var(--stem); }
+.plate .ascii.hot { fill: var(--rose); }
 
-.plate a { text-decoration: none; }
-.plate a:focus-visible .ascii { fill: var(--ink); opacity: 1; }
+.plate a { text-decoration: none; cursor: pointer; }
+.plate a:hover .ascii { fill: var(--ink); }
+.plate a:focus-visible .ascii { fill: var(--ink); }
 .plate a:focus-visible { outline: 1px solid var(--rose); outline-offset: 4px; }
 
 .vignette {
@@ -437,9 +438,23 @@ html.no-garden .fallback { display: grid; }
     margin-left: auto;
     margin-right: auto;
   }
+}
+
+/* Phones crop to the readable columns; a zoomed desktop keeps every column and scrolls instead. */
+@media (max-width: 720px) and (pointer: coarse) {
   .plate .addr,
-  .plate .b2,
-  .plate .hex-status { display: none; }
+  .plate .b2 { display: none; }
+}
+
+@media (max-width: 720px) and (pointer: fine) {
+  .plate {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+  .plate-svg {
+    width: 800px;
+    max-width: none;
+  }
 }
 
 @media (min-width: 721px) and (max-height: 720px) {

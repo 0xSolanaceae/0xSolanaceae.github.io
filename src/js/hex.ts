@@ -18,23 +18,7 @@ interface HexRow {
     el.addEventListener(type, fn as EventListener);
   }
 
-  const FULL_BOX = root.getAttribute('viewBox') || '0 0 800 792';
-  const COMPACT_BOX = '90 24 371 768';
-  const COMPACT_ASC = 272;
-  const narrow = matchMedia('(max-width: 720px)');
-  const fitPlate = () => {
-    const box = narrow.matches ? COMPACT_BOX : FULL_BOX;
-    if (root.getAttribute('viewBox') !== box) {
-      root.setAttribute('viewBox', box);
-      for (const t of root.querySelectorAll('text.ascii')) {
-        t.setAttribute('x', String(narrow.matches ? COMPACT_ASC : 601));
-      }
-      dispatchEvent(new Event('resize'));
-    }
-  };
-  fitPlate();
-  if ('addEventListener' in narrow) narrow.addEventListener('change', fitPlate);
-  else (narrow as unknown as { addListener(fn: () => void): void }).addListener(fitPlate);
+  const status = root.querySelector<SVGElement>('.hex-status')!;
 
   const NS = 'http://www.w3.org/2000/svg';
   const CW = 6.9;
@@ -46,8 +30,32 @@ interface HexRow {
   const X_HEX1 = 97;
   const X_HEX2 = 270;
   const X_ASC = 601;
-  const BASE = 0xa2040;
+  const COMPACT_ASC = 272;
+  const COMPACT_STATUS = X_HEX1;
   const CAP = 15;
+
+  const FULL_BOX = root.getAttribute('viewBox') || '0 0 800 792';
+  const COMPACT_BOX = '90 12 371 780';
+  /** Coarse pointers get the cropped plate; zoomed desktop keeps every column. */
+  const narrow = matchMedia('(max-width: 720px) and (pointer: coarse)');
+  /** Live ASCII column origin — the only source of truth for both hit-testing and the caret. */
+  let ascX = X_ASC;
+  const fitPlate = () => {
+    const compact = narrow.matches;
+    const box = compact ? COMPACT_BOX : FULL_BOX;
+    if (root.getAttribute('viewBox') !== box) {
+      root.setAttribute('viewBox', box);
+      for (const t of root.querySelectorAll('text.ascii')) {
+        t.setAttribute('x', String(compact ? COMPACT_ASC : X_ASC));
+      }
+      status.setAttribute('x', String(compact ? COMPACT_STATUS : X_ADDR));
+      dispatchEvent(new Event('resize'));
+    }
+    ascX = compact ? COMPACT_ASC : X_ASC;
+  };
+  fitPlate();
+  if ('addEventListener' in narrow) narrow.addEventListener('change', fitPlate);
+  else (narrow as unknown as { addListener(fn: () => void): void }).addListener(fitPlate);
 
   const cursor = root.querySelector<SVGGElement>('[data-hex]');
   if (!cursor) return;
@@ -55,7 +63,6 @@ interface HexRow {
   const hover = cursor.querySelector<SVGRectElement>('.hex-hover')!;
   const caretHex = cursor.querySelector<SVGRectElement>('.hex-caret')!;
   const caretAsc = cursor.querySelector<SVGRectElement>('.hex-caret-ascii')!;
-  const status = root.querySelector<SVGElement>('.hex-status')!;
   const live = document.getElementById('hex-live');
 
   const selG = document.createElementNS(NS, 'g') as SVGGElement;
@@ -74,14 +81,19 @@ interface HexRow {
     if (r < 0 || r >= ROWS) continue;
     const txt = t.textContent ?? '';
 
-    if (x === X_ADDR) { rows[r].addr = txt; addrEls[r] = t; }
+    if (t.classList.contains('addr')) { rows[r].addr = txt; addrEls[r] = t; }
+    else if (t.classList.contains('ascii')) rows[r].ascii = txt.replace(/\|/g, '');
     else if (x === X_HEX1 || x === X_HEX2) {
       for (const w of txt.trim().split(/\s+/)) rows[r].hex.push(parseInt(w, 16));
-    } else if (x === X_ASC) rows[r].ascii = txt.replace(/\|/g, '');
+    }
   }
 
+  /** Read the base from the printed column so the readout can never disagree with it. */
+  const firstAddr = parseInt(rows[0].addr ?? '', 16);
+  const BASE = Number.isFinite(firstAddr) ? firstAddr : 0xa22a0;
+
   const byteX = (b: number) => (b < 8 ? X_HEX1 + b * 3 * CW : X_HEX2 + (b - 8) * 3 * CW);
-  const asciiX = (b: number) => X_ASC + (b + 1) * CW;
+  const asciiX = (b: number) => ascX + (b + 1) * CW;
   const rowY = (r: number) => ROW0 + r * LH;
 
   const place = (el: SVGElement, x: number, w: number, r: number) => {
@@ -114,14 +126,15 @@ interface HexRow {
       const b = Math.floor((u.x - X_HEX1) / (3 * CW));
       return b >= 0 && b < 8 ? { r, b } : null;
     }
+    // ASCII comes before the second hex column: on the cropped plate it sits inside that range.
+    if (u.x >= asciiX(0) && u.x < asciiX(0) + N * CW) {
+      const b = Math.floor((u.x - asciiX(0)) / CW);
+      return b >= 0 && b < N ? { r, b } : null;
+    }
     if (u.x >= X_HEX2 && u.x < X_HEX2 + 16 * 3 * CW) {
       if (narrow.matches) return null;
       const b = 8 + Math.floor((u.x - X_HEX2) / (3 * CW));
       return b < N ? { r, b } : null;
-    }
-    if (u.x >= asciiX(0) && u.x < asciiX(0) + N * CW) {
-      const b = Math.floor((u.x - asciiX(0)) / CW);
-      return b >= 0 && b < N ? { r, b } : null;
     }
     return null;
   };
@@ -129,6 +142,8 @@ interface HexRow {
   let caret: HexCell | null = null;
   let anchor: HexCell | null = null;
   let dragging = false;
+  /** Which column the current selection was started in — decides Ctrl-C's default format. */
+  let originAscii = false;
 
   const index = (c: HexCell) => c.r * N + c.b;
   const range = () => {
@@ -198,12 +213,20 @@ interface HexRow {
   };
 
   const drawCaret = () => {
-    const on = !!caret;
-    caretHex.style.display = on ? '' : 'none';
-    caretAsc.style.display = on ? '' : 'none';
-    if (!caret) return;
-    place(caretHex, byteX(caret.b), 2 * CW, caret.r);
-    place(caretAsc, asciiX(caret.b), CW, caret.r);
+    if (!caret) {
+      caretHex.style.display = 'none';
+      caretAsc.style.display = 'none';
+      return;
+    }
+    const vb = root.viewBox.baseVal;
+    const left = vb.x;
+    const right = vb.x + vb.width;
+    const hx = byteX(caret.b);
+    const ax = asciiX(caret.b);
+    caretHex.style.display = hx >= left && hx + 2 * CW <= right ? '' : 'none';
+    caretAsc.style.display = ax >= left && ax + CW <= right ? '' : 'none';
+    place(caretHex, hx, 2 * CW, caret.r);
+    place(caretAsc, ax, CW, caret.r);
   };
 
   const update = (note?: string) => {
@@ -220,10 +243,11 @@ interface HexRow {
     update();
   };
 
-  const copyText = (text: string, count: number) => {
+  const copyText = (text: string, count: number, asAscii: boolean) => {
     const done = () => {
-      say(`copied ${count} byte${count === 1 ? '' : 's'}`);
-      window.setTimeout(() => say(), 1200);
+      const preview = text.length > 34 ? `${text.slice(0, 34)}…` : text;
+      say(asAscii ? `copied "${preview}"` : `copied ${count} byte${count === 1 ? '' : 's'} as hex`);
+      window.setTimeout(() => say(), 1600);
     };
     const fallback = () => {
       const ta = document.createElement('textarea');
@@ -244,13 +268,13 @@ interface HexRow {
     }
   };
 
-  const copySelection = (asAscii: boolean) => {
+  const copySelection = (flip: boolean) => {
     const sel = range();
     if (!sel) return;
+    const asAscii = flip ? !originAscii : originAscii;
     const parts: string[] = [];
     for (let i = sel.from; i <= sel.to; i++) parts.push(asAscii ? charOf(i) : hexOf(i));
-    const text = asAscii ? parts.join('') : parts.join(' ');
-    copyText(text, sel.to - sel.from + 1);
+    copyText(asAscii ? parts.join('') : parts.join(' '), sel.to - sel.from + 1, asAscii);
   };
 
   const clearHover = () => { hover.style.display = 'none'; };
@@ -275,7 +299,8 @@ interface HexRow {
   listen(root, 'pointerdown', (e) => {
     const target = e.target as Element | null;
     if (target && target.closest('a')) return;
-    const cell = cellAt(toUser(e));
+    const u = toUser(e);
+    const cell = cellAt(u);
     if (!cell) return;
     e.preventDefault();
     root.focus({ preventScroll: true });
@@ -283,6 +308,7 @@ interface HexRow {
     if (e.pointerId != null && root.setPointerCapture) {
       try { root.setPointerCapture(e.pointerId); } catch (err) {  }
     }
+    originAscii = u.x >= asciiX(0);
     anchor = cell;
     setCaret(cell, true);
     clearHover();

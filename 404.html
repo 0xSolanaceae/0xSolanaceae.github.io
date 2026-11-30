@@ -8,7 +8,21 @@
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#0e1a12">
   <style>
-    
+    @font-face {
+      font-family: 'Playfair Display';
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url('/fonts/playfair-display-700-latin.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'DM Mono';
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url('/fonts/dm-mono-400-latin.woff2') format('woff2');
+    }
+
     :root {
       color-scheme: dark;
       --bg: #0e1a12;
@@ -17,7 +31,7 @@
       --mute: #7e8878;
       --hair: #1c2a20;
       --rose: #ff8a00;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --mono: 'DM Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       --serif: 'Playfair Display', Georgia, 'Times New Roman', serif;
     }
     * { box-sizing: border-box; }
@@ -92,6 +106,7 @@
 
   <main>
     <h1>nothing grows here</h1>
+    <a class="back" href="/">back to the garden</a>
   </main>
 
 </body>
