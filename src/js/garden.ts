@@ -24,6 +24,8 @@ interface LeafEl {
   bend: number; layer: number; d0: number;
 }
 
+interface BakedBloom { r: number; pal: number; dpr: number; cv: HTMLCanvasElement; half: number }
+
 interface RoseEl {
   t: 'rose'; kind: string; id: number; x: number; y: number; R: number;
   rot: number; ph1: number; ph2: number; turns: number; layer: number; d0: number;
@@ -31,6 +33,8 @@ interface RoseEl {
   _k?: number;
   /** overlap-relaxation scale for the current pass */
   _tk?: number;
+  /** baked bitmap for a settled bloom, keyed by rounded size, palette and pixel ratio */
+  _sp?: BakedBloom | null;
 }
 
 type GardenEl = StemEl | LeafEl | RoseEl;
@@ -121,6 +125,9 @@ const CONFIG: GardenConfig = {
   ambient: true,
   ambientEvery: 5500
 };
+
+/** Age (ms) at which every petal's spring has settled enough to bake the bloom into a bitmap. */
+const BAKED_AGE = 4000;
 
 class Garden {
   el: { cv: HTMLCanvasElement };
@@ -917,8 +924,34 @@ class Garden {
       if (kb < 0.04) return;
       const Rr = e.R * S * kk * kb, p = wx(e.x, e.y), tl = st.face ? this.faceTurn(e, p[0], p[1]) : null;
       if (st.face && !l.dead && a > 700) this.perch.push({ id: e.id, x: p[0], y: p[1], R: Rr });
+      if (a > BAKED_AGE && !l.dead && kk > 0.999 && kb > 0.999 && (!tl || Math.hypot(tl[0], tl[1]) < 0.02)) {
+        const sp = this.bloomSprite(e, Rr);
+        if (sp) {
+          const g = this.g;
+          g.save(); g.translate(p[0], p[1]); g.rotate(j[2]);
+          g.drawImage(sp.cv, -sp.half, -sp.half, sp.half * 2, sp.half * 2);
+          g.restore();
+          return;
+        }
+      }
       this.bloom(B, p[0], p[1], Rr, e.rot + j[2] + (tl ? tl[0] * 0.22 : 0), e, a, tl);
     }
+  }
+  /** A settled bloom only changes position and jitter, so bake it once per rounded size and blit. */
+  bloomSprite(e: RoseEl, R: number): BakedBloom | null {
+    const rq = Math.max(2, Math.round(R)), pal = this.state.palette;
+    const sp = e._sp;
+    if (sp && sp.r === rq && sp.pal === pal && sp.dpr === this.dpr) return sp;
+    const half = rq * 1.9, px = Math.round(half * 2 * this.dpr);
+    if (!(px > 0) || px > 512) { e._sp = null; return null; }
+    const cv = document.createElement('canvas');
+    cv.width = px; cv.height = px;
+    const c = cv.getContext('2d');
+    if (!c) { e._sp = null; return null; }
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    c.translate(half, half);
+    this.bloom(this.backend(c), 0, 0, rq, e.rot, e, BAKED_AGE + 4000, null);
+    return (e._sp = { r: rq, pal, dpr: this.dpr, cv, half: px / (2 * this.dpr) });
   }
 
   marigold(B: GardenPainter, cx: number, cy: number, R: number, rot: number, e: RoseEl, a: number, tl: Pt | null): void {
